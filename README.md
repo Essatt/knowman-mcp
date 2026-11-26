@@ -1,5 +1,7 @@
 # @knowman/mcp
 
+[![KnowMan MCP connector](https://glama.ai/mcp/connectors/io.github.Essatt/knowman-mcp/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.Essatt/knowman-mcp)
+
 A stdio MCP server that lets an MCP client search, ask, save and read items in a KnowMan account.
 
 ## Tools
