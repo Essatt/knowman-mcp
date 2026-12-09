@@ -1,0 +1,8 @@
+{
+  "stack_version": "7.2",
+  "checked_at": "2026-12-09",
+  "project_dir": "/tmp/kmcp-pub",
+  "layers": {
+    "memory_md":true,"claude_mem":true,"mem0":false,"serena":true,"docs_index":false,"docsearch":false,"graphify":false
+  }
+}
