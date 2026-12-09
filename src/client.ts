@@ -1,11 +1,28 @@
+import { createHash } from 'node:crypto'
+import { redactApiUrl } from './redact'
 import type {
   Media,
   RetweetMeta,
   ItemTrust as SharedItemTrust,
   SocialMeta,
-} from './shared'
+} from '@knowman/shared/contracts/entities'
+import type { AskScopeKind } from '@knowman/shared'
+
+/** Explicit Ask scope sent to POST /api/v1/ask; mirrors the web app's sources payload. */
+export interface AskSourcesInput {
+  include?: AskScopeKind[]
+  facets?: { kbMember?: boolean | null }
+  /**
+   * Sent by MCP kb_ask unless the user asked for archived items: the Ask then
+   * leaves items in the Archive (and memories sourced from them) out of its
+   * retrieval, and reads no entity. Never sent by the web app, so REST Ask is
+   * unchanged.
+   */
+  excludeArchived?: boolean
+}
 
 export interface KnowmanClientConfig {
+  signal?: AbortSignal
   apiUrl: string
   apiKey: string
   userAgent: string
@@ -14,6 +31,14 @@ export interface KnowmanClientConfig {
   fetch?: typeof fetch
   debug?: (msg: string) => void
   fallbackUrl?: string
+  /**
+   * What paging cursors are bound to (kb_search, kb_highlights). The hosted
+   * server passes a hash of the signed-in user id, so an OAuth token refresh
+   * keeps a cursor valid; the default is a hash of the API key.
+   */
+  cursorBinding?: string
+  /** Per-request wait limit in ms (default 30,000; 0 = none). It stops the wait, not server work. */
+  timeoutMs?: number
 }
 
 export class KnowmanApiError extends Error {
@@ -64,6 +89,7 @@ export interface SearchHit {
 export interface SearchData {
   hits: SearchHit[]
   totalHits: number
+  totalIsLowerBound?: boolean
 }
 
 export interface ResearchMemory {
@@ -136,6 +162,8 @@ export interface CreateItemData {
   item?: Item
   duplicate?: boolean
   replaced?: boolean
+  /** What the save did (created, restored, re-added...). Absent on older servers. */
+  outcome?: string
   id?: string
   url?: string
   title?: string | null
@@ -197,12 +225,8 @@ export interface ListMemoriesData {
 
 export type MemoryDetailData = MemorySummary | { memory: MemorySummary & Record<string, unknown> }
 
-export interface AskSourcesInput {
-  include?: Array<'items' | 'memories' | 'entities'>
-  facets?: { kbMember?: boolean | null }
-}
-
 export interface KnowmanClient {
+  readonly signal?: AbortSignal
   request<T>(
     method: string,
     path: string,
@@ -211,13 +235,16 @@ export interface KnowmanClient {
       body?: unknown
     },
   ): Promise<T>
-  search(input: { query: string; limit: number; scope?: ItemScope }): Promise<SearchData>
-  research(input: { question: string; max_passages?: number }): Promise<ResearchData>
+  search(input: { query: string; limit: number; offset?: number; scope?: ItemScope }): Promise<SearchData>
+  /** `excludeArchived` is sent by MCP kb_research unless the user asked for archived items. */
+  research(input: { question: string; max_passages?: number; excludeArchived?: boolean }): Promise<ResearchData>
   listItems(input: {
     limit: number
+    cursor?: string
     location?: 'inbox' | 'kb'
     scope?: ItemScope
     sourceType?: string[] | string
+    excludeArchived?: boolean
   }): Promise<ListItemsData>
   getItem(id: string, input: { includeContent: boolean }): Promise<ItemData>
   createItem(input: { url: string; trust?: ItemTrust }): Promise<CreateItemData>
@@ -232,11 +259,15 @@ export interface KnowmanClient {
   listMemories(input: {
     kind?: 'claim' | 'decision' | 'playbook'
     limit: number
+    cursor?: string
     projectId?: string
     lifecycleStates?: string[]
+    excludeArchived?: boolean
   }): Promise<ListMemoriesData>
   getMemory(id: string): Promise<MemoryDetailData>
   debug(message: string): void
+  /** Opaque caller identity that search cursors are bound to (see KnowmanClientConfig.cursorBinding). */
+  principal?: string
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -289,12 +320,30 @@ function isNetworkError(error: unknown): boolean {
   return networkErrorCodes.has(code)
 }
 
+export function apiEndpoint(base: string, path: string): URL {
+  if (/[?#]/.test(base)) throw new Error('Invalid API base URL')
+  return new URL(`${base.replace(/\/+$/, '')}${path.startsWith('/') ? path : `/${path}`}`)
+}
+
 export function createClient(config: KnowmanClientConfig): KnowmanClient {
   const toolHeader =
     config.toolName && /^[a-z0-9_.-]{1,48}$/.test(config.toolName) ? config.toolName : undefined
   const fetchImpl = config.fetch ?? fetch
   const apiUrl = config.apiUrl.replace(/\/+$/, '')
   const debug = config.debug ?? (() => undefined)
+  const timeoutMs = config.timeoutMs ?? 30_000
+  const principal = createHash('sha256')
+    .update(config.cursorBinding ?? `key:${config.apiKey}`)
+    .digest('hex')
+    .slice(0, 16)
+  const signal = () => {
+    const timeout = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined
+    return config.signal && timeout ? AbortSignal.any([config.signal, timeout]) : config.signal ?? timeout
+  }
+  const timeoutError = (error: unknown): KnowmanApiError | null =>
+    (error as Error)?.name === 'TimeoutError'
+      ? new KnowmanApiError(`KnowMan API did not answer within ${Math.round(timeoutMs / 1000)} s`, null, 'TIMEOUT')
+      : null
 
   // Determine fallback URL and whether to use it
   const defaultFallbackUrl = 'https://api-direct.knowman.io'
@@ -309,9 +358,10 @@ export function createClient(config: KnowmanClientConfig): KnowmanClient {
     opts: {
       query?: Record<string, string | number | undefined>
       body?: unknown
+      expectedStatus?: number
     } = {},
   ): Promise<T> {
-    const url = new URL(`${apiUrl}${path.startsWith('/') ? path : `/${path}`}`)
+    const url = apiEndpoint(apiUrl, path)
 
     for (const [key, value] of Object.entries(opts.query ?? {})) {
       if (value !== undefined) {
@@ -333,9 +383,8 @@ export function createClient(config: KnowmanClientConfig): KnowmanClient {
       body = JSON.stringify(opts.body)
     }
 
-    debug(`${method} ${url.toString()}`)
+    debug('KnowMan API request')
 
-    let primaryError: Error | null = null
     let response: Response
 
     try {
@@ -343,9 +392,11 @@ export function createClient(config: KnowmanClientConfig): KnowmanClient {
         method,
         headers,
         body,
+        signal: signal(),
       })
     } catch (error) {
-      primaryError = error as Error
+      const timedOut = timeoutError(error)
+      if (timedOut) throw timedOut
       // Only retry on connection errors, for safe GETs, with fallback enabled
       // Do NOT fall back on AbortError (caller-initiated abort)
       if (
@@ -356,12 +407,11 @@ export function createClient(config: KnowmanClientConfig): KnowmanClient {
       ) {
         let fallbackUrlObj: URL
         try {
-          fallbackUrlObj = new URL(`${fallbackUrl}${path.startsWith('/') ? path : `/${path}`}`)
+          fallbackUrlObj = apiEndpoint(fallbackUrl, path)
         } catch {
           // Fallback URL is malformed
-          const host = new URL(url).hostname
           throw new KnowmanApiError(
-            `KnowMan API unreachable at ${host}: invalid fallback URL - ${primaryError.message}`,
+            `KnowMan API unreachable at ${redactApiUrl(url.href)}: invalid fallback URL`,
             null,
           )
         }
@@ -372,31 +422,34 @@ export function createClient(config: KnowmanClientConfig): KnowmanClient {
           }
         }
 
-        debug(`${method} ${fallbackUrlObj.toString()} (fallback)`)
+        debug('KnowMan API fallback request')
 
         try {
           response = await fetchImpl(fallbackUrlObj, {
             method,
             headers,
             body,
+            signal: signal(),
           })
         } catch (fallbackError) {
           // Both primary and fallback failed
-          const primaryHost = new URL(url).hostname
-          const fallbackHost = new URL(fallbackUrlObj).hostname
           throw new KnowmanApiError(
-            `KnowMan API unreachable at ${primaryHost} and ${fallbackHost}: ${primaryError.message}`,
+            `KnowMan API unreachable at ${redactApiUrl(url.href)} and ${redactApiUrl(fallbackUrlObj.href)}`,
             null,
           )
         }
       } else {
         // No fallback available (non-GET or fallback disabled)
-        const host = new URL(url).hostname
         throw new KnowmanApiError(
-          `KnowMan API unreachable at ${host}: ${primaryError.message}`,
+          `KnowMan API unreachable at ${redactApiUrl(url.href)}`,
           null,
         )
       }
+    }
+
+    // A detail denial must survive an interrupted response body.
+    if (opts.expectedStatus === 200 && [401, 403, 404].includes(response.status)) {
+      throw new KnowmanApiError(`KnowMan API error ${response.status}`, response.status)
     }
 
     const rawBody = await response.text()
@@ -408,7 +461,7 @@ export function createClient(config: KnowmanClientConfig): KnowmanClient {
       parsedBody = undefined
     }
 
-    if (!response.ok) {
+    if (!response.ok || (opts.expectedStatus !== undefined && response.status !== opts.expectedStatus)) {
       if (response.status === 401 || response.status === 403) {
         throw new KnowmanApiError('KnowMan API key rejected', response.status)
       }
@@ -455,27 +508,31 @@ export function createClient(config: KnowmanClientConfig): KnowmanClient {
   }
 
   return {
+    signal: config.signal,
     request,
-    search: ({ query, limit, scope }) =>
+    search: ({ query, limit, offset, scope }) =>
       request<SearchData>('GET', '/api/v1/search', {
-        query: { q: query, limit, scope },
+        query: { q: query, limit, offset, scope },
       }),
-    research: ({ question, max_passages }) =>
+    research: ({ question, max_passages, excludeArchived }) =>
       request<ResearchData>('POST', '/api/v1/research', {
         body: {
           question,
           ...(max_passages !== undefined ? { max_passages } : {}),
+          ...(excludeArchived ? { excludeArchived: true } : {}),
         },
       }),
-    listItems: ({ limit, location, scope, sourceType }) =>
+    listItems: ({ limit, cursor, location, scope, sourceType, excludeArchived }) =>
       request<ListItemsData>('GET', '/api/v1/items', {
         query: {
           limit,
+          cursor,
           sortBy: 'createdAt',
           sortOrder: 'desc',
           location,
           scope,
           sourceType: Array.isArray(sourceType) ? sourceType.join(',') : sourceType,
+          excludeArchived: excludeArchived ? 'true' : undefined,
         },
       }),
     getItem: (id, { includeContent }) =>
@@ -512,17 +569,20 @@ export function createClient(config: KnowmanClientConfig): KnowmanClient {
           ...(sources !== undefined ? { sources } : {}),
         },
       }),
-    listMemories: ({ kind, limit, projectId, lifecycleStates }) =>
+    listMemories: ({ kind, limit, cursor, projectId, lifecycleStates, excludeArchived }) =>
       request<ListMemoriesData>('GET', '/api/v1/memories', {
         query: {
           kinds: kind,
           limit,
+          cursor,
           projectId,
           ...(lifecycleStates !== undefined ? { lifecycleStates: lifecycleStates.join(',') } : {}),
+          excludeArchived: excludeArchived ? 'true' : undefined,
         },
       }),
     getMemory: (id) =>
-      request<MemoryDetailData>('GET', `/api/v1/memories/${encodeURIComponent(id)}`),
+      request<MemoryDetailData>('GET', `/api/v1/memories/${encodeURIComponent(id)}`, { expectedStatus: 200 }),
     debug,
+    principal,
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import { CONTENT_LIMIT, createClient, type KnowmanClient } from '../client'
+import { toolResultFor } from '../register'
 import {
   askInput,
   getItemInput,
@@ -107,30 +108,19 @@ function createTestClient(routes: MockRoute[], debugMessages: string[] = []) {
 }
 
 describe('tools', () => {
-  test('kb_search maps hits and hydrates location when filtered', async () => {
+  // kb_search was rebuilt in stage S1 (search-tools.ts; full suite in
+  // search-tools.test.ts). The old per-hit location hydration (one GET per hit)
+  // is gone: location is passed to GET /search and rows are filled in batches.
+  test('kb_search sends location to /search and fills rows from one /items?ids call', async () => {
+    const ID1 = '1a000000-0000-4000-8000-000000000001'
+    const ID2 = '1a000000-0000-4000-8000-000000000002'
     const { client, calls } = createTestClient([
       jsonResponse({
         success: true,
         data: {
           hits: [
-            {
-              id: 'item_1',
-              url: 'https://example.com/1',
-              title: 'First',
-              description: 'desc 1',
-              author: 'Ada',
-              status: 'saved',
-              createdAt: '2026-09-01T00:00:00.000Z',
-            },
-            {
-              id: 'item_2',
-              url: 'https://example.com/2',
-              title: 'Second',
-              description: 'desc 2',
-              author: 'Lin',
-              status: 'saved',
-              createdAt: '2026-09-01T01:00:00.000Z',
-            },
+            { id: ID1, url: 'https://example.com/1', title: 'First', description: 'desc 1', author: 'Ada', status: 'saved', createdAt: '2026-09-01T00:00:00.000Z' },
+            { id: ID2, url: 'https://example.com/2', title: 'Second', description: 'desc 2', author: 'Lin', status: 'saved', createdAt: '2026-09-01T01:00:00.000Z' },
           ],
           totalHits: 2,
         },
@@ -138,229 +128,33 @@ describe('tools', () => {
       jsonResponse({
         success: true,
         data: {
-          item: {
-            id: 'item_1',
-            url: 'https://example.com/1',
-            title: 'First',
-            author: 'Ada',
-            content: null,
-            location: 'kb',
-            status: 'saved',
-            createdAt: '2026-09-01T00:00:00.000Z',
-            tags: [],
-          },
-        },
-      }),
-      jsonResponse({
-        success: true,
-        data: {
-          item: {
-            id: 'item_2',
-            url: 'https://example.com/2',
-            title: 'Second',
-            author: 'Lin',
-            content: null,
-            location: 'inbox',
-            status: 'saved',
-            createdAt: '2026-09-01T01:00:00.000Z',
-            tags: [],
-          },
+          items: [
+            { id: ID1, url: 'https://example.com/1', title: 'First', location: 'kb', createdAt: '2026-09-01T00:00:00.000Z', tags: [{ id: 't', name: 'cats' }] },
+            { id: ID2, url: 'https://example.com/2', title: 'Second', location: 'kb', createdAt: '2026-09-01T01:00:00.000Z', tags: [] },
+          ],
+          hasMore: false,
         },
       }),
     ])
 
-    const rows = await kbSearch(
-      client,
-      searchInput.parse({
-        query: 'cats',
-        location: 'kb',
-      }),
-    )
+    const result = await kbSearch(client, searchInput.parse({ query: 'cats', location: 'kb' }))
 
-    expect(rows).toEqual([
-      {
-        id: 'item_1',
-        title: 'First',
-        url: 'https://example.com/1',
-        snippet: 'desc 1',
-        savedAt: '2026-09-01T00:00:00.000Z',
-        location: 'kb',
-        trust: 'external',
-      },
+    expect(result.items.map((row) => [row.id, row.location, row.snippet])).toEqual([
+      [ID1, 'kb', 'desc 1'],
+      [ID2, 'kb', 'desc 2'],
     ])
-    expect(calls).toHaveLength(3)
-
+    expect(result.items[0]?.tags).toEqual(['cats'])
+    expect(calls).toHaveLength(2)
     const searchUrl = new URL(calls[0]?.url ?? '')
     expect(searchUrl.pathname).toBe('/api/v1/search')
     expect(searchUrl.searchParams.get('q')).toBe('cats')
-    expect(searchUrl.searchParams.get('limit')).toBe('8')
+    expect(searchUrl.searchParams.get('location')).toBe('kb')
+    expect(searchUrl.searchParams.get('limit')).toBe('25')
     expect(calls[0]?.headers.authorization).toBe('Bearer km_12345678901234567890123456789012')
     expect(calls[0]?.headers['user-agent']).toBe('knowman-mcp/0.1.0')
-
     const hydrateUrl = new URL(calls[1]?.url ?? '')
-    expect(hydrateUrl.pathname).toBe('/api/v1/items/item_1')
-    expect(hydrateUrl.searchParams.get('includeContent')).toBe('false')
-    expect(hydrateUrl.searchParams.get('includeTags')).toBe('false')
-    expect(hydrateUrl.searchParams.get('includeHighlights')).toBe('false')
-  })
-
-  test('kb_search keeps null locations when not filtered', async () => {
-    const { client, calls } = createTestClient([
-      jsonResponse({
-        success: true,
-        data: {
-          hits: [
-            {
-              id: 'item_1',
-              url: 'https://example.com/1',
-              title: 'First',
-              description: 'desc 1',
-              author: 'Ada',
-              status: 'saved',
-              createdAt: '2026-09-01T00:00:00.000Z',
-            },
-          ],
-          totalHits: 1,
-        },
-      }),
-    ])
-
-    const rows = await kbSearch(
-      client,
-      searchInput.parse({
-        query: 'cats',
-      }),
-    )
-
-    expect(rows).toEqual([
-      {
-        id: 'item_1',
-        title: 'First',
-        url: 'https://example.com/1',
-        snippet: 'desc 1',
-        savedAt: '2026-09-01T00:00:00.000Z',
-        location: null,
-        trust: 'external',
-      },
-    ])
-    expect(calls).toHaveLength(1)
-  })
-
-  test('kb_search drops a row when filtered location hydration fails', async () => {
-    const debugMessages: string[] = []
-    const { client, calls } = createTestClient(
-      [
-        jsonResponse({
-          success: true,
-          data: {
-            hits: [
-              {
-                id: 'item_1',
-                url: 'https://example.com/1',
-                title: 'First',
-                description: 'desc 1',
-                author: 'Ada',
-                status: 'saved',
-                createdAt: '2026-09-01T00:00:00.000Z',
-              },
-              {
-                id: 'item_2',
-                url: 'https://example.com/2',
-                title: 'Second',
-                description: 'desc 2',
-                author: 'Lin',
-                status: 'saved',
-                createdAt: '2026-09-01T01:00:00.000Z',
-              },
-              {
-                id: 'item_3',
-                url: 'https://example.com/3',
-                title: 'Third',
-                description: 'desc 3',
-                author: 'Bea',
-                status: 'saved',
-                createdAt: '2026-09-01T02:00:00.000Z',
-              },
-            ],
-            totalHits: 3,
-          },
-        }),
-        jsonResponse({
-          success: true,
-          data: {
-            item: {
-              id: 'item_1',
-              url: 'https://example.com/1',
-              title: 'First',
-              author: 'Ada',
-              content: null,
-              location: 'kb',
-              status: 'saved',
-              createdAt: '2026-09-01T00:00:00.000Z',
-              tags: [],
-            },
-          },
-        }),
-        jsonResponse(
-          {
-            success: false,
-            code: 'not_found',
-            message: 'item not found',
-          },
-          404,
-        ),
-        jsonResponse({
-          success: true,
-          data: {
-            item: {
-              id: 'item_3',
-              url: 'https://example.com/3',
-              title: 'Third',
-              author: 'Bea',
-              content: null,
-              location: 'kb',
-              status: 'saved',
-              createdAt: '2026-09-01T02:00:00.000Z',
-              tags: [],
-            },
-          },
-        }),
-      ],
-      debugMessages,
-    )
-
-    const rows = await kbSearch(
-      client,
-      searchInput.parse({
-        query: 'cats',
-        location: 'kb',
-      }),
-    )
-
-    expect(rows).toEqual([
-      {
-        id: 'item_1',
-        title: 'First',
-        url: 'https://example.com/1',
-        snippet: 'desc 1',
-        savedAt: '2026-09-01T00:00:00.000Z',
-        location: 'kb',
-        trust: 'external',
-      },
-      {
-        id: 'item_3',
-        title: 'Third',
-        url: 'https://example.com/3',
-        snippet: 'desc 3',
-        savedAt: '2026-09-01T02:00:00.000Z',
-        location: 'kb',
-        trust: 'external',
-      },
-    ])
-    expect(calls).toHaveLength(4)
-    expect(debugMessages.filter((message) => message.startsWith('kb_search could not'))).toEqual([
-      'kb_search could not hydrate item item_2: KnowMan API error 404: item not found',
-    ])
+    expect(hydrateUrl.pathname).toBe('/api/v1/items')
+    expect(hydrateUrl.searchParams.get('ids')).toBe(`${ID1},${ID2}`)
   })
 
   test('kb_ask keeps only chunk citations and resolves titles and urls', async () => {
@@ -452,7 +246,7 @@ describe('tools', () => {
     })
     expect(calls).toHaveLength(3)
     expect(debugMessages.some((message) => message.includes('dropped'))).toBe(false)
-    expect(debugMessages.some((message) => message.includes('could not resolve item item_2'))).toBe(
+    expect(debugMessages.some((message) => message === 'kb_ask could not resolve item')).toBe(
       true,
     )
   })
@@ -534,7 +328,7 @@ describe('tools', () => {
         quote: 'quote 1',
       },
     ])
-    expect(debugMessages.some((message) => message.includes('unknown citation kind bogus'))).toBe(
+    expect(debugMessages.some((message) => message === 'kb_ask ignored unknown citation kind')).toBe(
       true,
     )
   })
@@ -769,6 +563,43 @@ describe('tools', () => {
     }
   })
 
+  test('kb_save stops after creation when the caller aborts', async () => {
+    const controller = new AbortController()
+    let laterCalls = 0
+    const client = {
+      signal: controller.signal,
+      createItem: async () => { controller.abort(); return { item: { id: 'one', title: 'x', location: 'inbox', status: 'saved' } } },
+      setKbMember: async () => { laterCalls++ }, updateItem: async () => { laterCalls++ }, debug: () => {},
+    } as unknown as KnowmanClient
+    await expect(kbSave(client, { url: 'https://example.com/1', location: 'kb', note: 'note' })).rejects.toThrow()
+    expect(laterCalls).toBe(0)
+  })
+
+  test('kb_save reports cancellation after the final note update', async () => {
+    const controller = new AbortController()
+    const client = {
+      signal: controller.signal,
+      createItem: async () => ({ item: { id: 'one', title: 'x', location: 'inbox', status: 'saved' } }),
+      updateItem: async () => { controller.abort() },
+      debug: () => {},
+    } as unknown as KnowmanClient
+    await expect(kbSave(client, { url: 'https://example.com/1', note: 'note' })).rejects.toThrow()
+  })
+
+  test('kb_save does not update notes after cancellation during placement', async () => {
+    const controller = new AbortController()
+    let noteUpdates = 0
+    const client = {
+      signal: controller.signal,
+      createItem: async () => ({ item: { id: 'one', title: 'x', location: 'inbox', status: 'saved' } }),
+      setKbMember: async () => { controller.abort() },
+      updateItem: async () => { noteUpdates++ },
+      debug: () => {},
+    } as unknown as KnowmanClient
+    await expect(kbSave(client, { url: 'https://example.com/1', location: 'kb', note: 'note' })).rejects.toThrow()
+    expect(noteUpdates).toBe(0)
+  })
+
   test('kb_save default inbox uses one POST only', async () => {
     const { client, calls } = createTestClient([
       jsonResponse({
@@ -802,6 +633,52 @@ describe('tools', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0]?.method).toBe('POST')
     expect(new URL(calls[0]?.url ?? '').pathname).toBe('/api/v1/items')
+  })
+
+  test('kb_save forwards outcome and replaced when the API sends them', async () => {
+    const { client } = createTestClient([
+      jsonResponse({
+        success: true,
+        data: {
+          item: {
+            id: 'item_1',
+            title: 'Saved',
+            url: 'https://example.com/1',
+            location: 'inbox',
+            status: 'unread',
+          },
+          outcome: 'moved_to_inbox',
+          replaced: true,
+        },
+      }),
+    ])
+
+    const result = await kbSave(client, saveInput.parse({ url: 'https://example.com/1' }))
+
+    expect(result.outcome).toBe('moved_to_inbox')
+    expect(result.replaced).toBe(true)
+  })
+
+  test('kb_save omits outcome and replaced when the API does not send them', async () => {
+    const { client } = createTestClient([
+      jsonResponse({
+        success: true,
+        data: {
+          item: {
+            id: 'item_1',
+            title: 'Saved',
+            url: 'https://example.com/1',
+            location: 'inbox',
+            status: 'unread',
+          },
+        },
+      }),
+    ])
+
+    const result = await kbSave(client, saveInput.parse({ url: 'https://example.com/1' }))
+
+    expect('outcome' in result).toBe(false)
+    expect('replaced' in result).toBe(false)
   })
 
   test('kb_save location kb performs kb-member and note patch', async () => {
@@ -895,7 +772,7 @@ describe('tools', () => {
       trust: 'external',
     })
     expect(debugMessages.filter((message) => message.startsWith('kb_save could not'))).toEqual([
-      'kb_save could not add item item_1 to Knowledge Base: KnowMan API error 500: membership failed',
+      'kb_save could not add item to Knowledge Base',
     ])
   })
 
@@ -948,8 +825,15 @@ describe('tools', () => {
       trust: 'external',
     })
     expect(debugMessages.filter((message) => message.startsWith('kb_save could not'))).toEqual([
-      'kb_save could not attach note to item item_1: KnowMan API error 500: note failed',
+      'kb_save could not attach note',
     ])
+  })
+
+  test('kb_recent excludes returned archive rows by default and permits opt-in', async () => {
+    const response = () => jsonResponse({ success: true, data: { items: [{ id: 'a', url: 'https://example.com', title: 'secret', location: 'archive', createdAt: '2026-09-01T00:00:00.000Z' }], nextCursor: null, hasMore: false } })
+    const { client } = createTestClient([response(), response()])
+    expect(await kbRecent(client, {})).toEqual([])
+    expect(await kbRecent(client, { includeArchived: true })).toHaveLength(1)
   })
 
   test('kb_recent maps rows and sends sort query params', async () => {
@@ -1167,6 +1051,7 @@ describe('tools', () => {
           hasMore: false,
         },
       }),
+      jsonResponse({ success: true, data: { memory: { id: 'memory_1', kind: 'playbook', payload: {} } } }),
     ])
 
     const rows = await kbMemories(
@@ -1216,6 +1101,7 @@ describe('tools', () => {
           hasMore: false,
         },
       }),
+      jsonResponse({ success: true, data: { memory: { id: 'memory_1', kind: 'playbook', payload: {} } } }),
     ])
 
     const rows = await kbMemories(
@@ -1313,7 +1199,7 @@ describe('tools', () => {
     expect(url.searchParams.get('lifecycleStates')).toBe('active')
   })
 
-  test('kb_memories playbook loads sidecar fields', async () => {
+  test.each([400, 401, 403, 404, 429, 500, 503])('kb_memories handles playbook detail status %i', async (status) => {
     const debugMessages: string[] = []
     const { client, calls } = createTestClient(
       [
@@ -1404,10 +1290,10 @@ describe('tools', () => {
         jsonResponse(
           {
             success: false,
-            code: 'server_error',
-            message: 'detail failed',
+            code: 'not_found',
+            message: 'detail unavailable',
           },
-          500,
+          status,
         ),
       ],
       debugMessages,
@@ -1442,21 +1328,69 @@ describe('tools', () => {
     expect('steps' in (rows[1] ?? {})).toBe(false)
     expect('triggerCond' in (rows[1] ?? {})).toBe(false)
     expect('outcome' in (rows[1] ?? {})).toBe(false)
-    expect(rows[2]).toEqual({
-      id: 'memory_c',
-      kind: 'playbook',
-      title: 'Playbook C',
-      body: 'Third playbook.',
-      project: null,
-      updatedAt: '2026-09-01T02:00:00.000Z',
-    })
-    expect('steps' in (rows[2] ?? {})).toBe(false)
-    expect('triggerCond' in (rows[2] ?? {})).toBe(false)
-    expect('outcome' in (rows[2] ?? {})).toBe(false)
+    if (status !== 401 && status !== 403 && status !== 404) {
+      expect(rows).toHaveLength(3)
+      expect(rows[2]).toMatchObject({ id: 'memory_c', body: 'Third playbook.', playbookStepsUnavailable: true })
+      expect(rows[2]).not.toHaveProperty('steps')
+      const def = TOOL_DEFINITIONS.find((entry) => entry.name === 'kb_memories')!
+      const result = toolResultFor(def, rows)
+      expect(result.structuredContent).toMatchObject({ memories: [{}, {}, { playbookStepsUnavailable: true }] })
+      const textRows = JSON.parse(result.content[0]!.text)
+      expect(textRows[0]).toMatchObject({ id: 'memory_a', steps: ['a', 'b'] })
+      expect(textRows[2]).toMatchObject({ id: 'memory_c', partial: true, note: 'Playbook steps are temporarily unavailable.' })
+    } else {
+      expect(rows).toHaveLength(2)
+      expect(rows.map((row) => row.id)).not.toContain('memory_c')
+    }
     expect(calls).toHaveLength(4)
     expect(debugMessages).toContain(
-      'kb_memories could not load playbook memory_c: KnowMan API error 500: detail failed',
+      'kb_memories could not load playbook',
     )
+  })
+
+  test.each([401, 403, 404])('kb_memories omits a denied playbook when the %i body is interrupted', async (status) => {
+    const denied = jsonResponse({}, status)
+    denied.text = async () => { throw new Error('body interrupted') }
+    const { client } = createTestClient([
+      jsonResponse({ success: true, data: { memories: [{ id: 'memory_a', kind: 'playbook', title: 'A', body: 'private body', createdAt: '2026-09-01T00:00:00.000Z' }], nextCursor: null, hasMore: false } }),
+      () => denied,
+    ])
+    expect(await kbMemories(client, { kind: 'playbook' })).toEqual([])
+  })
+
+  test('kb_memories retains a partial playbook when detail times out', async () => {
+    const { client } = createTestClient([
+      jsonResponse({ success: true, data: { memories: [{ id: 'memory_a', kind: 'playbook', title: 'A', body: 'private body', createdAt: '2026-09-01T00:00:00.000Z' }], nextCursor: null, hasMore: false } }),
+      async () => { throw new DOMException('Request timed out', 'TimeoutError') },
+    ])
+    expect(await kbMemories(client, memoriesInput.parse({ kind: 'playbook' }))).toMatchObject([{ id: 'memory_a', body: 'private body', playbookStepsUnavailable: true }])
+  })
+
+  test('kb_memories retains a partial playbook when detail returns a non-200 success status', async () => {
+    const { client } = createTestClient([
+      jsonResponse({ success: true, data: { memories: [{ id: 'memory_a', kind: 'playbook', title: 'A', body: 'private body', createdAt: '2026-09-01T00:00:00.000Z' }], nextCursor: null, hasMore: false } }),
+      jsonResponse({ success: true, data: { memory: { id: 'memory_a', kind: 'playbook', payload: {} } } }, 201),
+    ])
+    expect(await kbMemories(client, memoriesInput.parse({ kind: 'playbook' }))).toMatchObject([{ id: 'memory_a', playbookStepsUnavailable: true }])
+  })
+
+  test.each(['fallback timeout', 'body timeout', 'both connections fail'] as const)('kb_memories retains the summary on %s', async (scenario) => {
+    const connectionError = () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }) }
+    const timeout = () => { throw new DOMException('timed out', 'TimeoutError') }
+    const bodyTimeout = () => {
+      const response = jsonResponse({})
+      response.text = async () => timeout()
+      return response
+    }
+    const { client, calls } = createTestClient([
+      jsonResponse({ success: true, data: { memories: [{ id: 'memory_a', kind: 'playbook', title: 'A', body: 'summary', createdAt: '2026-09-01T00:00:00.000Z' }], nextCursor: null, hasMore: false } }),
+      scenario === 'body timeout' ? bodyTimeout : connectionError,
+      ...(scenario === 'fallback timeout' ? [timeout] : scenario === 'both connections fail' ? [connectionError] : []),
+    ])
+    const rows = await kbMemories(client, { kind: 'playbook' })
+    expect(rows).toMatchObject([{ id: 'memory_a', body: 'summary', playbookStepsUnavailable: true }])
+    expect(rows[0]).not.toHaveProperty('steps')
+    expect(calls).toHaveLength(scenario === 'body timeout' ? 2 : 3)
   })
 
   test('kb_memories forwards a UUID project and rejects a name', async () => {
@@ -1608,41 +1542,15 @@ describe('tools', () => {
   }
 
   test('memories input validation rejects out-of-range limits and defaults to 20', () => {
-    expect(() =>
-      memoriesInput.parse({
-        limit: 0,
-      }),
-    ).toThrow()
-    expect(() =>
-      memoriesInput.parse({
-        limit: 51,
-      }),
-    ).toThrow()
+    expect(() => memoriesInput.parse({ limit: 0 })).toThrow()
+    expect(() => memoriesInput.parse({ limit: 101 })).toThrow()
     expect(memoriesInput.parse({}).limit).toBe(20)
   })
 
-  test('search input validation rejects out-of-range limits and defaults to 8', () => {
-    expect(() =>
-      searchInput.parse({
-        query: 'cats',
-        limit: 0,
-      }),
-    ).toThrow()
-    expect(() =>
-      searchInput.parse({
-        query: 'cats',
-        limit: 21,
-      }),
-    ).toThrow()
-    expect(() =>
-      recentInput.parse({
-        limit: 51,
-      }),
-    ).toThrow()
-    expect(
-      searchInput.parse({
-        query: 'cats',
-      }).limit,
-    ).toBe(8)
+  test('search input validation rejects out-of-range limits and defaults to 25', () => {
+    expect(() => searchInput.parse({ query: 'cats', limit: 0 })).toThrow()
+    expect(() => searchInput.parse({ query: 'cats', limit: 101 })).toThrow()
+    expect(() => recentInput.parse({ limit: 101 })).toThrow()
+    expect(searchInput.parse({ query: 'cats' }).limit).toBe(25)
   })
 })

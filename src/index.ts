@@ -1,15 +1,19 @@
 #!/usr/bin/env bun
 
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import type { z } from 'zod'
+import { McpServer } from '@modelcontextprotocol/server'
+import { serveStdio } from '@modelcontextprotocol/server/stdio'
+import type { Transport as ModernTransport } from '@modelcontextprotocol/server'
+import { McpServer as LegacyMcpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { Transport as LegacyTransport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import pkg from '../package.json' with { type: 'json' }
 import { authFilePath, readAuthFile, resolveCredentials } from './auth-file'
 import { createClient } from './client'
 import { redactSecret } from './redact'
-import { TOOL_DEFINITIONS } from './tools'
+import { STDIO_TOOL_DEFINITIONS } from './tools'
 import { KNOWMAN_SERVER_INSTRUCTIONS } from './instructions'
-import { structuredContentFor } from './structured-content'
+import { registerKnowmanTools, registerKnowmanToolsModern, toolResultFor } from './register'
+import { createSkillsExtension } from './skills'
+import { registerStdioResourceReader } from './item-resources'
 
 // KNOWMAN_API_KEY wins; otherwise the credential `knowman login` saved is used, so a CLI
 // sign-in unlocks this server without a second one. The key itself is never logged. The file is
@@ -48,52 +52,45 @@ const clientConfig = {
 }
 debug(`credentials from ${credentials.source}`)
 
-const server = new McpServer(
-  {
-    name: 'knowman',
-    version: pkg.version,
-  },
-  { instructions: KNOWMAN_SERVER_INSTRUCTIONS },
-)
-
-for (const definition of TOOL_DEFINITIONS) {
-  const schema: z.AnyZodObject = definition.inputSchema
-
-  server.registerTool(
-    definition.name,
-    {
-      title: definition.title,
-      description: definition.description,
-      inputSchema: schema.shape,
-      annotations: definition.annotations,
-    },
-    async (args: unknown) => {
+serveStdio(({ era }) => {
+  if (era === 'legacy') {
+    const legacy = new LegacyMcpServer(
+      { name: 'knowman', version: pkg.version },
+      { instructions: KNOWMAN_SERVER_INSTRUCTIONS, maxToolInputElements: 256 },
+    )
+    registerKnowmanTools(legacy, STDIO_TOOL_DEFINITIONS, async (definition, args) => {
       try {
         const result = await definition.run(createClient({ ...clientConfig, toolName: definition.name }), args)
-        const structuredContent = structuredContentFor(definition.name, result)
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify(result, null, 2),
-            },
-          ],
-          ...(structuredContent ? { structuredContent } : {}),
-        }
+        return toolResultFor(definition, result, { prettyJson: true })
       } catch (error) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: redactSecret(error instanceof Error ? error.message : String(error), clientConfig.apiKey),
-            },
-          ],
-        }
+        return { isError: true, content: [{ type: 'text', text: redactSecret(error instanceof Error ? error.message : String(error), clientConfig.apiKey) }] }
       }
-    },
+    })
+    // v2 owns era selection; its connection channel implements the same transport contract used by the pinned v1 server.
+    return {
+      connect: (channel: ModernTransport) => legacy.connect(channel as unknown as LegacyTransport),
+      close: () => legacy.close(),
+    } as unknown as McpServer
+  }
+  const server = new McpServer(
+    { name: 'knowman', version: pkg.version },
+    { instructions: KNOWMAN_SERVER_INSTRUCTIONS, maxToolInputElements: 256, capabilities: { resources: {} } },
   )
-}
-
-const transport = new StdioServerTransport()
-await server.connect(transport)
+  if (era === 'modern') {
+    createSkillsExtension().attach(server)
+    registerStdioResourceReader(server, clientConfig)
+    delete server.server.getCapabilities().resources?.listChanged
+  }
+  registerKnowmanToolsModern(server, STDIO_TOOL_DEFINITIONS, async (definition, args) => {
+    try {
+      const result = await definition.run(createClient({ ...clientConfig, toolName: definition.name }), args)
+      return toolResultFor(definition, result, { prettyJson: true, modernStdio: era === 'modern' })
+    } catch (error) {
+      return {
+        isError: true,
+        content: [{ type: 'text' as const, text: redactSecret(error instanceof Error ? error.message : String(error), clientConfig.apiKey) }],
+      }
+    }
+  })
+  return server
+}, { legacy: 'serve' })

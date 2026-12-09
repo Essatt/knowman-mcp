@@ -8,7 +8,7 @@ import {
   type KnowmanClient,
   type KnowmanClientConfig,
 } from './client'
-import { TOOL_DEFINITIONS } from './tools'
+import { STDIO_TOOL_DEFINITIONS as TOOL_DEFINITIONS } from './tools'
 import { authFilePath, readAuthFile, resolveCredentials } from './auth-file'
 import { runAccountCommand } from './cli-account'
 import { redactSecret } from './redact'
@@ -84,7 +84,11 @@ export function deriveFlags(schema: z.AnyZodObject): FlagSpec[] {
       // sourceType accepts a comma-separated string OR an array; on the command line both are
       // the same flag, so it is an 'array' flag (parseFlags already splits on commas).
       current instanceof z.ZodUnion &&
-      (current._def.options as z.ZodTypeAny[]).some((option) => option instanceof z.ZodArray)
+      (current._def.options as z.ZodTypeAny[]).some(
+        (option) =>
+          option instanceof z.ZodArray ||
+          (option instanceof z.ZodEffects && option.innerType() instanceof z.ZodArray),
+      )
     ) {
       kind = 'array'
     } else {
@@ -549,5 +553,5 @@ if (import.meta.main) {
     log: console.log,
     error: console.error,
   })
-  process.exit(code)
+  process.exitCode = code
 }

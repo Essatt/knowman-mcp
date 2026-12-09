@@ -79,6 +79,17 @@ describe('kb_recent MCP tool sourceType parameter', () => {
     expect(() => recentInput.parse(input)).toThrow()
   })
 
+  it('bounds comma-separated source types before element validation', () => {
+    expect(() => recentInput.parse({
+      limit: 10,
+      sourceType: Array.from({ length: 7 }, () => 'manual').join(','),
+    })).toThrow()
+    expect(() => recentInput.parse({
+      limit: 10,
+      sourceType: 'x'.repeat(1600),
+    })).toThrow()
+  })
+
   it('forwards parsed sourceType filter to client.listItems', async () => {
     const requests: string[] = []
     const recordingFetch: typeof fetch = (async (input: any, _init?: any) => {

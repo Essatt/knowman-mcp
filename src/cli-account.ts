@@ -8,7 +8,7 @@
 
 import { hostname } from 'node:os'
 import { pathExists } from './auth-file'
-import { CLI_API_KEY_LABEL_PREFIX, sanitizeApiKeyLabel } from './shared'
+import { CLI_API_KEY_LABEL_PREFIX, sanitizeApiKeyLabel } from '@knowman/shared'
 import pkg from '../package.json' with { type: 'json' }
 import {
   authFilePath,
@@ -68,7 +68,7 @@ export function isSafeEndpointUrl(value: string): boolean {
 
 const CONNECTIONS_HINT = 'Settings → Connections on app.knowman.io'
 
-import { redactSecret } from './redact'
+import { redactApiUrl, redactSecret } from './redact'
 
 export { redactSecret }
 
@@ -82,9 +82,11 @@ type RevokeResult = 'revoked' | 'already-invalid' | 'no-id' | 'unsafe-url' | { f
 async function revokeStoredKey(stored: StoredAuth, ctx: AccountContext): Promise<RevokeResult> {
   if (!stored.keyId) return 'no-id'
   if (stored.apiUrl !== DEFAULT_API_URL && !isSafeEndpointUrl(stored.apiUrl)) return 'unsafe-url'
+  const credentials = resolveCredentials({ env: {}, stored })
+  if (!credentials) return 'already-invalid'
   const client = (ctx.clientFactory ?? createClient)({
-    apiUrl: stored.apiUrl,
-    apiKey: stored.apiKey,
+    apiUrl: credentials.apiUrl,
+    apiKey: credentials.apiKey,
     userAgent: `knowman-cli/${pkg.version}`,
     toolName: 'revoke-key',
   })
@@ -95,7 +97,7 @@ async function revokeStoredKey(stored: StoredAuth, ctx: AccountContext): Promise
     if (error instanceof KnowmanApiError && (error.status === 401 || error.status === 404)) {
       return 'already-invalid'
     }
-    return { failed: redactSecret(error instanceof Error ? error.message : String(error), stored.apiKey) }
+    return { failed: redactSecret(error instanceof Error ? error.message : String(error), credentials.apiKey) }
   }
 }
 
@@ -387,7 +389,7 @@ function status(ctx: AccountContext): number {
     ? {
         signedIn: true,
         source: resolved.source,
-        apiUrl: resolved.apiUrl,
+        apiUrl: redactApiUrl(resolved.apiUrl),
         keyHint: keyHint(resolved.apiKey),
         authFile: path,
       }

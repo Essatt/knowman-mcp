@@ -32,7 +32,8 @@ describe('server instructions', () => {
   });
 
   it('keeps instructions within the length limit', () => {
-    // Founder-specified text is 823 characters; limit raised from 700 on 2026-11-11.
-    expect(KNOWMAN_SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(900);
+    // Founder-specified text; the limit was raised from 700 on 2026-11-11 and from 900 on
+    // 2026-12-08, when the founder's Archive decision added one sentence (971 characters).
+    expect(KNOWMAN_SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(980);
   });
 });

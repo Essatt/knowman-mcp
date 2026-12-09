@@ -12,6 +12,7 @@
 import { describe, expect, test } from 'bun:test'
 import pkg from '../../package.json' with { type: 'json' }
 import manifest from '../../manifest.json' with { type: 'json' }
+import { STDIO_TOOL_DEFINITIONS } from '../tools'
 
 describe('publish manifest', () => {
   test('is publishable under the @knowman scope', () => {
@@ -33,12 +34,14 @@ describe('publish manifest', () => {
     expect(pkg.bin[unscoped as keyof typeof pkg.bin]).toBe('dist/index.js')
   })
 
-  test('repository points at the real GitHub org', () => {
+  // The published package's public home since 0.3.x: keep its repository and licence on every release.
+  test('repository points at the public package repository, MIT', () => {
     expect(pkg.repository.url).toBe('git+https://github.com/Essatt/knowman-mcp.git')
+    expect(pkg.license).toBe('MIT')
   })
 
-  test('ships only the bundle and the README', () => {
-    expect(pkg.files).toEqual(['dist', 'README.md', 'LICENSE'])
+  test('ships the bundle, README and bundled workflow skills', () => {
+    expect(pkg.files).toEqual(['dist', 'README.md', 'skills', 'LICENSE'])
   })
 
   test('requires Node 22 or newer', () => {
@@ -56,6 +59,14 @@ describe('publish manifest', () => {
     const dev = pkg.devDependencies as Record<string, string>
     expect(dev['@modelcontextprotocol/sdk']).toBeDefined()
     expect(dev.zod).toBeDefined()
+  })
+
+  // The Claude Desktop extension manifest is written by hand (tools_generated: false). It had drifted: three tools
+  // were missing and the descriptions were out of date. One sentence per tool keeps it short.
+  test('lists exactly the tools the stdio server declares, each with the first sentence of its description', () => {
+    expect(manifest.tools).toEqual(
+      STDIO_TOOL_DEFINITIONS.map((def) => ({ name: def.name, description: /^.*?\.(?:\s|$)/.exec(def.description)![0].trim() })),
+    )
   })
 
   test('server version reported over MCP tracks the published version', () => {

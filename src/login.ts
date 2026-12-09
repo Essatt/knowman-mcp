@@ -253,7 +253,7 @@ export async function runLogin(options: LoginOptions): Promise<{ apiKey: string;
           reject(new LoginError('Timed out waiting for the browser sign-in.'))
         },
         lifetimeMs,
-      ) as ReturnType<typeof setTimeout>
+      )
 
       options.onUrl?.(url.toString())
       Promise.resolve(options.openBrowser(url.toString())).catch(() => {

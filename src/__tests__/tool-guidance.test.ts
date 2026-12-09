@@ -5,9 +5,9 @@ test('tool descriptions explain how to use KnowMan knowledge tools', () => {
   const descriptions = new Map(TOOL_DEFINITIONS.map((tool) => [tool.name, tool.description]))
 
   expect(descriptions.get('kb_search')).toStartWith(
-    "Deprecated: use kb_research. Search saved items in the KnowMan Inbox, Knowledge Base, or Archive without returning content bodies; a location filter costs one extra lookup per hit. Every result carries `trust`: 'internal' is the user's OWN knowledge (their pages, documents and designated links) and outranks 'external' saved articles on anything about the user themselves.",
+    'Find, list and filter saved items. Archive items are left out unless location is archive;',
   )
-  expect(descriptions.get('kb_search')).toContain(' Returns snippets only; kb_get_item reads the full text.')
+  expect(descriptions.get('kb_search')).not.toContain('Deprecated')
 
   expect(descriptions.get('kb_ask')).toStartWith(
     'Deprecated: use kb_research. Ask a question over the whole KnowMan library by default (Inbox and Knowledge Base; pass scope to narrow to kb or inbox), or a single item when itemId is given; returns an answer plus citations whose itemId resolves via kb_get_item.',
@@ -24,6 +24,6 @@ test('tool descriptions explain how to use KnowMan knowledge tools', () => {
   )
 
   expect(descriptions.get('kb_research')).toStartWith(
-    "Retrieve ranked evidence across the user's whole library",
+    'Retrieve selected passages from eligible Inbox',
   )
 })
