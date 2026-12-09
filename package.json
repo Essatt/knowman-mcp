@@ -1,12 +1,10 @@
 {
   "name": "@knowman/mcp",
-  "mcpName": "io.github.Essatt/knowman-mcp",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "private": false,
   "type": "module",
-  "description": "KnowMan MCP server (stdio) — search, ask, save and read your Knowledge Base from any MCP client",
+  "description": "KnowMan MCP server (stdio) \u2014 search, ask, save and read your Knowledge Base from any MCP client",
   "license": "MIT",
-  "author": "KnowMan",
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -27,12 +25,15 @@
   "files": [
     "dist",
     "README.md",
+    "skills",
     "LICENSE"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
+    "build:ui": "bun scripts/build-ui.ts",
+    "build:ui:check": "bun scripts/build-ui.ts --check",
     "build": "bun build src/index.ts src/cli.ts --target=node --outdir=dist && node scripts/postbuild.mjs",
     "smoke": "bun run build && node scripts/smoke.mjs",
     "inspect": "bun run build && node scripts/inspect.mjs",
@@ -46,9 +47,14 @@
     "clean": "rm -rf dist .turbo node_modules"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "1.30.0",
-    "zod": "^3.24.1",
+    "@knowman/shared": "workspace:*",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@types/bun": "latest",
     "typescript": "^5.7.2",
-    "@types/bun": "latest"
-  }
+    "zod": "^3.24.1"
+  },
+  "mcpName": "io.github.Essatt/knowman-mcp",
+  "author": "KnowMan"
 }

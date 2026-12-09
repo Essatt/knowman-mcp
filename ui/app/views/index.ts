@@ -1,0 +1,17 @@
+import * as firstRun from './first-run'
+import * as research from './research'
+import * as reader from './reader'
+import * as highlights from './highlights'
+import * as highlightDone from './highlight-done'
+import * as save from './save'
+import * as keepOffer from './keep-offer'
+import * as rememberOffer from './remember-offer'
+import * as memories from './memories'
+import * as inbox from './inbox'
+import * as tidy from './tidy'
+import * as digest from './digest'
+import * as rule from './rule'
+import * as feeds from './feeds'
+import * as exportView from './export'
+
+export const views = { 'first-run': firstRun, research, reader, highlights, 'highlight-done': highlightDone, save, 'keep-offer': keepOffer, 'remember-offer': rememberOffer, memories, inbox, tidy, digest, rule, feeds, export: exportView } as const

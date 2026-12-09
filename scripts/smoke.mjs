@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const EXPECTED = ['kb_ask', 'kb_get_item', 'kb_memories', 'kb_recent', 'kb_research', 'kb_save', 'kb_search']
+const EXPECTED = ['kb_ask', 'kb_get_item', 'kb_get_items', 'kb_highlights', 'kb_memories', 'kb_recent', 'kb_research', 'kb_save', 'kb_search', 'kb_taxonomy']
 const here = dirname(fileURLToPath(import.meta.url))
 const entry = resolve(here, '..', 'dist', 'index.js')
 

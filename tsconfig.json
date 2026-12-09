@@ -1,19 +1,9 @@
 {
-  "include": ["src/**/*", "scripts/**/*.ts"],
-  "exclude": ["node_modules", "dist"],
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true,
+    "outDir": "./dist",
     "noEmit": true,
-    "noUncheckedIndexedAccess": true,
-    "noImplicitOverride": true,
-    "lib": ["ES2022", "DOM"],
-    "types": ["bun"]
-  }
+    "lib": ["ES2022", "DOM"]
+  },
+  "include": ["src/**/*"]
 }

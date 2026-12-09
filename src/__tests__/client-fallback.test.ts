@@ -48,6 +48,21 @@ function recordingMockFetch(calls: RecordedCall[]) {
 }
 
 describe('client fallback', () => {
+  test('forwards caller cancellation to the in-flight request', async () => {
+    const controller = new AbortController()
+    const captured: { signal?: AbortSignal | null } = {}
+    const client = createClient({
+      apiUrl: 'http://internal.knowman', apiKey: 'test', userAgent: 'test',
+      signal: controller.signal,
+      fetch: (async (_input, init) => {
+        captured.signal = init?.signal
+        controller.abort()
+        return new Response('{}', { status: 200 })
+      }) as typeof fetch,
+    })
+    await client.request('GET', '/test').catch(() => undefined)
+    expect(captured.signal?.aborted).toBe(true)
+  })
   test('GET connection failure falls back to fallback URL and succeeds', async () => {
     const calls: RecordedCall[] = []
     const mockFetch = recordingMockFetch(calls)

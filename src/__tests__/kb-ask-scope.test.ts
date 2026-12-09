@@ -23,12 +23,13 @@ describe('kb_ask scope', () => {
     return { client, calls }
   }
 
-  test('defaults to all sources without facets', async () => {
+  test('defaults to all sources without facets, and leaves Archive items out', async () => {
     const { client, calls } = createStubClient()
 
     await kbAsk(client, { question: 'q' })
 
-    expect(calls[0]?.sources).toEqual({ include: ['items', 'memories', 'entities'] })
+    // Founder decision 2026-12-08: Archive items are read only when the user asks.
+    expect(calls[0]?.sources).toEqual({ include: ['items', 'memories', 'entities'], excludeArchived: true })
     expect('facets' in (calls[0]?.sources ?? {})).toBe(false)
   })
 
@@ -63,10 +64,13 @@ describe('kb_ask scope', () => {
     expect(() => askInput.parse({ question: 'q', scope: 'bogus' })).toThrow()
   })
 
-  test('all scope helper returns sources without facets', () => {
+  test('all scope helper returns sources without facets, and drops the exclusion only on request', () => {
     const sources = askSourcesForScope('all')
 
-    expect(sources).toEqual({ include: ['items', 'memories', 'entities'] })
+    expect(sources).toEqual({ include: ['items', 'memories', 'entities'], excludeArchived: true })
     expect('facets' in sources).toBe(false)
+    expect(askSourcesForScope('all', true)).toEqual({ include: ['items', 'memories', 'entities'] })
+    expect(askSourcesForScope('kb', true)).toEqual({ include: ['items', 'memories', 'entities'], facets: { kbMember: true } })
+    expect(askSourcesForScope('inbox')).toEqual({ include: ['items', 'memories', 'entities'], facets: { kbMember: false }, excludeArchived: true })
   })
 })

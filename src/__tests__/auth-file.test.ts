@@ -274,6 +274,13 @@ describe('resolveCredentials', () => {
     })
   })
 
+  test('normalizes keys from every source and rejects whitespace-only overrides', () => {
+    expect(resolveCredentials({ flagKey: '\tflag\r\n', env: {}, stored })?.apiKey).toBe('flag')
+    expect(resolveCredentials({ env: { KNOWMAN_API_KEY: ' env\r' }, stored })?.apiKey).toBe('env')
+    expect(resolveCredentials({ env: {}, stored: { ...stored, apiKey: '\nfile\t' } })?.apiKey).toBe('file')
+    expect(resolveCredentials({ env: { KNOWMAN_API_KEY: ' \r\n' }, stored })).toBeNull()
+  })
+
   test('explicit url overrides the stored url; env url applies to a file key', () => {
     expect(resolveCredentials({ flagUrl: 'https://f.example', env: {}, stored })?.apiUrl).toBe('https://f.example')
     expect(resolveCredentials({ env: { KNOWMAN_API_URL: 'https://e.example' }, stored })?.apiUrl).toBe(

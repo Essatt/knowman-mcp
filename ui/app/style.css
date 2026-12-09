@@ -1,0 +1,46 @@
+:root { color-scheme: light dark; --ink: var(--kn-color-text-primary, #141413); --muted: var(--kn-color-text-secondary, #6b6a64); --surface: var(--kn-color-background-secondary, #f2f0ea); --border: var(--kn-color-border-primary, #deddd8); }
+:root[data-theme="dark"] { --ink: var(--kn-color-text-primary, #faf9f5); --muted: var(--kn-color-text-secondary, #a9a79e); --surface: var(--kn-color-background-secondary, #2f2f2c); --border: var(--kn-color-border-primary, #555); }
+html, body { margin: 0; padding: 0; background: transparent; }
+#app { color: var(--ink); font: 16px/27px var(--kn-font-sans, system-ui, sans-serif); padding: var(--kn-safe-top, 0px) var(--kn-safe-right, 0px) var(--kn-safe-bottom, 0px) var(--kn-safe-left, 0px); }
+.row { display: grid; grid-template-columns: 20px minmax(0, 1fr); }
+.rail { position: relative; border-left: 1px solid var(--border); margin-left: 5px; }
+.tick { display: block; width: 3px; height: 13px; border-radius: 2px; background: var(--ink); margin: 6px 0 5px -2px; }
+/* A mark bleeds 2 px past its text (.mk margin). The right padding keeps a mark that fills a line inside the view, where it ran 2 px past a 320 px frame before. */
+.tx { margin: 0 0 12px; padding-right: 2px; }
+.mk { font: inherit; color: inherit; border: 0; border-radius: 3px; cursor: pointer; min-width: 44px; min-height: 44px; padding: 6px 2px; margin: 0 -2px; background: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.mk:focus-visible { outline: 2px solid var(--kn-color-text-info, #2563eb); outline-offset: 1px; }
+.kn-action { color: var(--kn-color-text-info, #2563eb); background: transparent; border: 0; text-decoration: none; cursor: pointer; }
+.kn-suggestion { color: var(--muted); font-style: italic; }
+.source { background: linear-gradient(transparent 37%, color-mix(in srgb, var(--source) 50%, transparent) 37%, color-mix(in srgb, var(--source) 50%, transparent) 80%, transparent 80%); }
+.single { text-decoration: underline dotted var(--source) 2.5px; text-underline-offset: 5px; }
+.memory { text-decoration: underline solid var(--ink) 1.5px; text-underline-offset: 5px; }
+.conflict { background: linear-gradient(transparent 28%, color-mix(in srgb, var(--source) 50%, transparent) 28% 49%, color-mix(in srgb, var(--source2) 50%, transparent) 49% 75%, transparent 75%); }
+.fold[hidden] { display: none; }
+.inset { margin: 2px 0 14px; padding: 12px 14px 6px; border-radius: 12px; background: var(--surface); }
+.quote { font-size: 15px; line-height: 24px; overflow-wrap: anywhere; }
+.source-title { margin-top: 8px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.meta { font-size: 12.5px; line-height: 17px; color: var(--muted); overflow-wrap: anywhere; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.side { min-width: 0; }
+.side + .side { border-left: 1px solid var(--border); padding-left: 14px; }
+.kn-row { margin: 0 0 12px; overflow-wrap: anywhere; }
+.kn-action { font: inherit; text-align: left; padding: 0 12px 0 0; }
+.kn-action:focus-visible { outline: 2px solid var(--kn-color-text-info, #2563eb); }
+.kn-ink-token { font-weight: 600; border-bottom: 2px solid var(--ink); }
+mark.source { color: inherit; --source: #4BA3EE; background: color-mix(in srgb, var(--source) 35%, transparent); }
+.tx .kn-action { padding: 0; }
+.kn-row > .memory { padding: 0; }
+.kn-title { font: 600 22px/30px var(--kn-font-serif, Georgia, serif); margin: 0; }
+.kn-reader { font-family: var(--kn-font-serif, Georgia, serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+.kn-bar { margin: 4px 0 12px; }
+/* Show answer: a fold's source head (tile, title, site, date), and line breaks kept inside a paragraph. */
+.src { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: center; margin-bottom: 8px; }
+.src-text { min-width: 0; }
+.src .source-title { margin-top: 0; }
+.tile { width: 40px; height: 40px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: var(--border); color: var(--ink); font-size: 17px; font-weight: 600; line-height: 1; }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.newer { color: var(--ink); font-weight: 600; }
+/* The show answer keeps the line breaks the host model wrote and wraps a long word instead of running past the edge. */
+.tx.pre { white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 500px) { #app { font-size: 15px; line-height: 23px; } .mk { padding: 13px 2px; } .two { grid-template-columns: 1fr; gap: 10px; } .side + .side { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 10px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

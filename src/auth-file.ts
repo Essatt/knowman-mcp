@@ -28,6 +28,7 @@ import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { isSafeEndpointUrl } from './cli-account'
+import { redactApiUrl } from './redact'
 
 export const DEFAULT_API_URL = 'https://api.knowman.io'
 const AUTH_FILE_NAME = 'auth.json'
@@ -264,7 +265,7 @@ export function resolveCredentials(input: {
   const guardUrl = (apiUrl: string, source: ResolvedCredentials['source']): string => {
     if (apiUrl !== DEFAULT_API_URL && !isSafeEndpointUrl(apiUrl)) {
       throw new Error(
-        `Refusing to send your API key over an insecure connection: the API URL "${apiUrl}" (${source}) is not HTTPS and not loopback. ` +
+        `Refusing to send your API key over an insecure connection or to the unsafe API URL "${redactApiUrl(apiUrl)}" (${source}). It must use HTTPS or loopback and contain no user-info, query, or fragment. ` +
           (source === 'file'
             ? 'Delete the saved login (knowman logout, or remove ~/.knowman/auth.json by hand) and log in again with an https:// URL.'
             : `Set ${source === 'env' ? 'KNOWMAN_API_URL' : '--api-url'} to an https:// URL (http:// is allowed only for localhost).`)
@@ -273,14 +274,10 @@ export function resolveCredentials(input: {
     return apiUrl
   }
 
-  if (flagKey) {
-    return { apiKey: flagKey, apiUrl: guardUrl(explicitUrl ?? DEFAULT_API_URL, 'flag'), source: 'flag' }
-  }
-  if (env.KNOWMAN_API_KEY) {
-    return { apiKey: env.KNOWMAN_API_KEY, apiUrl: guardUrl(explicitUrl ?? DEFAULT_API_URL, 'env'), source: 'env' }
-  }
-  if (stored) {
-    return { apiKey: stored.apiKey, apiUrl: guardUrl(explicitUrl ?? stored.apiUrl, 'file'), source: 'file' }
-  }
-  return null
+  const source = flagKey ? 'flag' : env.KNOWMAN_API_KEY ? 'env' : stored ? 'file' : null
+  if (!source) return null
+  const apiKey = (source === 'flag' ? flagKey! : source === 'env' ? env.KNOWMAN_API_KEY! : stored!.apiKey).trim()
+  if (!apiKey) return null
+  const apiUrl = explicitUrl ?? (source === 'file' ? stored!.apiUrl : DEFAULT_API_URL)
+  return { apiKey, apiUrl: guardUrl(apiUrl, source), source }
 }

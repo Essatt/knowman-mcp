@@ -15,6 +15,7 @@ import {
   recentInput,
   saveInput,
   searchInput,
+  STDIO_TOOL_DEFINITIONS,
   TOOL_DEFINITIONS,
 } from '../tools'
 import pkg from '../../package.json' with { type: 'json' }
@@ -117,23 +118,20 @@ describe('formatHelp', () => {
 })
 
 describe('deriveFlags', () => {
-  test('derives search flags', () => {
-    expectFlags(searchInput, [
-      { key: 'query', kind: 'string', optional: false },
-      { key: 'limit', kind: 'number', optional: true },
-      {
-        key: 'location',
-        kind: 'string',
-        optional: true,
-        enumValues: ['inbox', 'kb', 'archive'],
-      },
-      {
-        key: 'scope',
-        kind: 'string',
-        optional: true,
-        enumValues: ['internal', 'external', 'all'],
-      },
-    ])
+  test('derives search flags (flat: every kb_search input is a CLI flag)', () => {
+    const byKey = new Map(deriveFlags(searchInput).map((flag) => [flag.key, flag]))
+    expect(byKey.get('query')).toMatchObject({ kind: 'string', optional: true })
+    expect(byKey.get('limit')).toMatchObject({ kind: 'number', optional: true })
+    expect(byKey.get('tags')).toMatchObject({ kind: 'array', optional: true, kebab: 'tags' })
+    expect(byKey.get('host')).toMatchObject({ kind: 'array', optional: true })
+    expect(byKey.get('savedAfter')).toMatchObject({ kind: 'string', kebab: 'saved-after' })
+    expect(byKey.get('favorite')).toMatchObject({ kind: 'boolean', optional: true })
+    expect(byKey.get('mode')?.enumValues).toEqual(['exact', 'keyword', 'semantic', 'hybrid'])
+    expect(byKey.get('location')?.enumValues).toEqual(['inbox', 'kb', 'archive'])
+    expect(byKey.get('scope')?.enumValues).toEqual(['internal', 'external', 'all'])
+    for (const definition of TOOL_DEFINITIONS) {
+      expect(() => deriveFlags(definition.inputSchema)).not.toThrow()
+    }
   })
 
   test('derives ask flags', () => {
@@ -142,6 +140,7 @@ describe('deriveFlags', () => {
       { key: 'itemId', kind: 'string', optional: true },
       { key: 'projectId', kind: 'string', optional: true },
       { key: 'scope', kind: 'string', optional: true, enumValues: ['all', 'kb', 'inbox'] },
+      { key: 'includeArchived', kind: 'boolean', optional: true },
     ])
   })
 
@@ -171,6 +170,7 @@ describe('deriveFlags', () => {
   test('derives recent flags', () => {
     expectFlags(recentInput, [
       { key: 'limit', kind: 'number', optional: true },
+      { key: 'offset', kind: 'number', optional: true },
       {
         key: 'location',
         kind: 'string',
@@ -184,6 +184,7 @@ describe('deriveFlags', () => {
         enumValues: ['internal', 'external', 'all'],
       },
       { key: 'sourceType', kind: 'array', optional: true },
+      { key: 'includeArchived', kind: 'boolean', optional: true },
     ])
   })
 
@@ -198,6 +199,8 @@ describe('deriveFlags', () => {
       },
       { key: 'query', kind: 'string', optional: true },
       { key: 'limit', kind: 'number', optional: true },
+      { key: 'offset', kind: 'number', optional: true },
+      { key: 'includeArchived', kind: 'boolean', optional: true },
     ])
   })
 
@@ -290,7 +293,8 @@ describe('main', () => {
     let factoryCalled = false
 
     const code = await main(
-      ['kb-search', '--limit', '3'],
+      // kb_search takes no required input since stage S1; an out-of-range limit is still invalid.
+      ['kb-search', '--limit', '500'],
       { KNOWMAN_API_KEY: 'k' },
       captured.io,
       (config) => {
@@ -300,7 +304,7 @@ describe('main', () => {
     )
 
     expect(code).toBe(2)
-    expect(captured.errors.join('\n')).toContain('query')
+    expect(captured.errors.join('\n')).toContain('limit')
     expect(factoryCalled).toBe(false)
   })
 
@@ -441,7 +445,7 @@ describe('main', () => {
     const code = await main(['--help'], {}, captured.io)
 
     expect(code).toBe(0)
-    expect(captured.logs).toEqual([formatHelp(TOOL_DEFINITIONS)])
+    expect(captured.logs).toEqual([formatHelp(STDIO_TOOL_DEFINITIONS)])
   })
 })
 
